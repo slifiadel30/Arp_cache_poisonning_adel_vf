@@ -1,0 +1,257 @@
+{
+  "title": "SEED Lab - ARP Cache Poisoning Attack",
+  "description": "Adaptation CyberRangeCZ du SEED Lab « ARP Cache Poisoning Attack » : empoisonner des caches ARP (requête, réponse, ARP gratuit), monter une attaque man-in-the-middle entre deux hôtes A et B (telnet puis netcat), et capturer un secret propre à chaque étudiant qui ne circule qu'entre A et B. Une VM, trois conteneurs sur un même LAN, Scapy côté attaquant.",
+  "prerequisites": [
+    "Bases de la ligne de commande Linux",
+    "Notions de réseau : adresses IP, adresses MAC, LAN",
+    "Notions de TCP et de capture de paquets"
+  ],
+  "outcomes": [
+    "Expliquer le protocole ARP et pourquoi il est vulnérable.",
+    "Empoisonner un cache ARP par requête, réponse et ARP gratuit, et comparer les scénarios.",
+    "Monter une attaque man-in-the-middle entre deux hôtes d'un LAN.",
+    "Comprendre le rôle du routage IP dans un MITM sniff-and-spoof.",
+    "Capturer et modifier du trafic intercepté avec Scapy / tcpdump.",
+    "Connaître les défenses contre l'empoisonnement ARP."
+  ],
+  "state": "UNRELEASED",
+  "show_stepper_bar": true,
+  "estimated_duration": 89,
+  "variant_sandboxes": true,
+  "levels": [
+    {
+      "title": "Introduction",
+      "level_type": "INFO_LEVEL",
+      "order": 0,
+      "estimated_duration": 5,
+      "minimal_possible_solve_time": null,
+      "content": "# SEED Lab — ARP Cache Poisoning Attack\n\nLe protocole **ARP** associe une adresse IP à une adresse MAC sur un réseau local. Il n'a **aucune sécurité** : une machine met à jour son cache ARP à partir des messages ARP qu'elle reçoit, sans vérifier leur authenticité. En forgeant de faux messages ARP, un attaquant fait accepter à une victime une association **IP → MAC falsifiée** : les paquets de la victime sont alors détournés vers l'attaquant, qui devient *man-in-the-middle* (MITM).\n\nTrois machines (conteneurs Docker) sur le LAN **10.9.0.0/24** :\n\n| Machine | IP | Rôle |\n|-|-|-|\n| Host A | `10.9.0.5` | client (serveur telnet + un bot) |\n| Host B | `10.9.0.6` | serveur (telnet + puits TCP) |\n| **Host M** | `10.9.0.105` | **l'attaquant — vous** (Scapy installé) |\n\n**Notions :** protocole ARP, empoisonnement de cache ARP, attaque MITM, programmation Scapy."
+    },
+    {
+      "title": "Accès à la sandbox",
+      "level_type": "ACCESS_LEVEL",
+      "order": 1,
+      "estimated_duration": 3,
+      "minimal_possible_solve_time": null,
+      "passkey": "start",
+      "cloud_content": "Soumettez **`start`** une fois connecté.\n\nVous êtes sur la VM. Les trois machines sont des conteneurs. Ouvrez un shell sur l'attaquant :\n```\ndocker ps\ndocker exec -it M-10.9.0.105 bash\n```\nÉcrivez vos scripts d'attaque dans `/volumes` (partagé entre la VM et M). Consultez le guide : `cat ~/lab/README.txt`.\n\nVous pouvez aussi ouvrir un shell sur A ou B pour observer leurs caches (`arp -n`).",
+      "local_content": "Ce scénario n'a pas été testé en sandbox locale. Utilisez la sandbox cloud."
+    },
+    {
+      "title": "Tâche 1.A : empoisonnement par requête ARP (QCM)",
+      "level_type": "TRAINING_LEVEL",
+      "order": 2,
+      "estimated_duration": 10,
+      "minimal_possible_solve_time": null,
+      "answer": "B",
+      "answer_variable_name": null,
+      "content": "Sur M, vous forgez un paquet ARP **request** dont les champs *source* sont `psrc=10.9.0.6` (l'IP de B) et `hwsrc` = la MAC de M, et vous l'envoyez à A. Que devient le cache ARP de A ?\n\nSoumettez la **lettre** :\n- **A.** Rien : seules les *réponses* ARP mettent à jour un cache.\n- **B.** A enregistre « 10.9.0.6 → MAC de M » : l'attaque réussit, que l'entrée ait existé ou non (une machine met à jour son cache à partir des champs *source* de toute trame ARP reçue, requête comprise).\n- **C.** A répond à la requête mais ne touche pas son cache.\n- **D.** L'attaque échoue car `psrc` doit obligatoirement être l'IP de M.",
+      "solution": "Vérifiez avec `arp -n` sur A avant/après. Une requête ARP reçue fait que A met en cache l'association (IP source → MAC source) du paquet — ici 10.9.0.6 → MAC de M — qu'une entrée existait déjà ou non. Bonne réponse : **B**.",
+      "solution_penalized": true,
+      "hints": [
+        {
+          "title": "Que fait une machine d'une trame ARP ?",
+          "content": "À la réception de n'importe quelle trame ARP (requête ou réponse), une machine met à jour son cache avec le couple (adresse IP source, adresse MAC source) contenu dans le paquet.",
+          "hint_penalty": 7,
+          "order": 0
+        }
+      ],
+      "incorrect_answer_limit": 3,
+      "attachments": [],
+      "max_score": 20,
+      "variant_answers": false,
+      "reference_solution": [],
+      "mitre_techniques": [],
+      "expected_commands": [],
+      "commands_required": false
+    },
+    {
+      "title": "Tâche 1.B : empoisonnement par réponse ARP (QCM)",
+      "level_type": "TRAINING_LEVEL",
+      "order": 3,
+      "estimated_duration": 12,
+      "minimal_possible_solve_time": null,
+      "answer": "C",
+      "answer_variable_name": null,
+      "content": "Sur M, vous envoyez à A une **réponse** ARP non sollicitée (`op=2`) mappant `10.9.0.6` (B) → MAC de M. Testez les deux scénarios du PDF (entrée de B déjà présente dans le cache de A, puis absente — `arp -d 10.9.0.6`). Dans quel cas le cache de A est-il empoisonné ?\n\nSoumettez la **lettre** :\n- **A.** Seulement si **aucune** entrée pour 10.9.0.6 n'existe.\n- **B.** Dans **aucun** cas.\n- **C.** Seulement si une entrée pour 10.9.0.6 **existe déjà** dans le cache de A.\n- **D.** Dans les **deux** cas.",
+      "solution": "Linux met à jour une entrée **existante** à partir d'une réponse ARP non sollicitée, mais n'en **crée pas** une nouvelle (il ne faisait pas de demande). Donc l'attaque par réponse ne marche que si l'entrée de B est déjà dans le cache de A. Bonne réponse : **C**.",
+      "solution_penalized": true,
+      "hints": [
+        {
+          "title": "Méthode",
+          "content": "Faites `arp -n` sur A dans chaque scénario. Utilisez `arp -d 10.9.0.6` pour vider l'entrée avant le second test.",
+          "hint_penalty": 7,
+          "order": 0
+        }
+      ],
+      "incorrect_answer_limit": 3,
+      "attachments": [],
+      "max_score": 20,
+      "variant_answers": false,
+      "reference_solution": [],
+      "mitre_techniques": [],
+      "expected_commands": [],
+      "commands_required": false
+    },
+    {
+      "title": "Tâche 1.C : empoisonnement par ARP gratuit (QCM)",
+      "level_type": "TRAINING_LEVEL",
+      "order": 4,
+      "estimated_duration": 10,
+      "minimal_possible_solve_time": null,
+      "answer": "A",
+      "answer_variable_name": null,
+      "content": "Un **ARP gratuit** est une requête spéciale : l'IP source = l'IP destination (celle de la machine émettrice) et les MAC destination (en-tête ARP et Ethernet) sont la broadcast `ff:ff:ff:ff:ff:ff`. Sur M, vous en forgez un pour annoncer « 10.9.0.6 → MAC de M ». Testez les mêmes deux scénarios que la tâche 1.B. Résultat ?\n\nSoumettez la **lettre** :\n- **A.** Il empoisonne le cache de A **seulement si l'entrée de 10.9.0.6 existe déjà** (comme la réponse ARP).\n- **B.** Il empoisonne seulement si l'entrée est **absente**.\n- **C.** Il empoisonne dans les **deux** cas.\n- **D.** Il **n'empoisonne jamais**.",
+      "solution": "Comme la réponse non sollicitée, l'ARP gratuit **met à jour** une entrée existante mais n'en **crée pas** d'absente sous Linux. Bonne réponse : **A**.",
+      "solution_penalized": true,
+      "hints": [
+        {
+          "title": "Comparer",
+          "content": "Comparez le comportement observé avec celui de la tâche 1.B : il est identique (mise à jour d'une entrée existante uniquement).",
+          "hint_penalty": 7,
+          "order": 0
+        }
+      ],
+      "incorrect_answer_limit": 3,
+      "attachments": [],
+      "max_score": 20,
+      "variant_answers": false,
+      "reference_solution": [],
+      "mitre_techniques": [],
+      "expected_commands": [],
+      "commands_required": false
+    },
+    {
+      "title": "Tâche 2 : MITM sur Telnet (QCM)",
+      "level_type": "TRAINING_LEVEL",
+      "order": 5,
+      "estimated_duration": 10,
+      "minimal_possible_solve_time": null,
+      "answer": "D",
+      "answer_variable_name": null,
+      "content": "Vous empoisonnez les caches de A **et** de B (chacun croit que l'autre est à la MAC de M), puis vous lancez sur M un programme *sniff-and-spoof* qui, pour chaque caractère allant de A vers B, le remplace par **'Z'**. A ouvre une session telnet vers B (compte `seed`/`dees`) et tape `hello`. Qu'affiche la fenêtre telnet de A ?\n\nSoumettez la **lettre** :\n- **A.** `hello` — le MITM ne change pas l'affichage local du client.\n- **B.** Rien ne s'affiche.\n- **C.** Une erreur d'authentification.\n- **D.** `ZZZZZ` — le client telnet affiche l'**écho** renvoyé par le serveur, et M a remplacé les caractères par Z avant qu'ils n'atteignent B.",
+      "solution": "En telnet, ce que le client affiche n'est pas la frappe locale mais le **caractère ré-échoé par le serveur** après un aller-retour. Comme M a transformé chaque caractère A→B en 'Z', le serveur reçoit et ré-échoe des 'Z' : A voit `ZZZZZ`. Bonne réponse : **D**.",
+      "solution_penalized": true,
+      "hints": [
+        {
+          "title": "Comportement du telnet",
+          "content": "Le client telnet n'affiche un caractère qu'après l'avoir reçu en retour (écho) du serveur. Si M modifie le caractère à l'aller, c'est le caractère modifié qui est ré-échoé.",
+          "hint_penalty": 7,
+          "order": 0
+        }
+      ],
+      "incorrect_answer_limit": 3,
+      "attachments": [],
+      "max_score": 20,
+      "variant_answers": false,
+      "reference_solution": [],
+      "mitre_techniques": [],
+      "expected_commands": [],
+      "commands_required": false
+    },
+    {
+      "title": "Rôle du routage IP pendant le MITM (QCM)",
+      "level_type": "TRAINING_LEVEL",
+      "order": 6,
+      "estimated_duration": 8,
+      "minimal_possible_solve_time": null,
+      "answer": "B",
+      "answer_variable_name": null,
+      "content": "Dans un MITM *sniff-and-spoof*, on garde d'abord le routage activé sur M (`sysctl net.ipv4.ip_forward=1`) pour établir la connexion, puis on le **désactive** (`=0`) avant de modifier les paquets. Pourquoi ?\n\nSoumettez la **lettre** :\n- **A.** `ip_forward` n'a aucun effet dans ce TP.\n- **B.** `ip_forward=1` laisse la connexion A↔B s'établir **à travers** M ; on le coupe ensuite pour que le noyau ne retransmette plus les paquets, et c'est **notre** programme qui forge et envoie les paquets modifiés.\n- **C.** Il faut `ip_forward=0` pour pouvoir empoisonner le cache ARP.\n- **D.** `ip_forward=1` empêche la capture des paquets.",
+      "solution": "Avec le routage activé, M se comporte en routeur et relaie A↔B (la connexion fonctionne). Pour modifier, on coupe le routage : le noyau ne relaie plus, mais notre sniffer reçoit quand même les paquets (car ils arrivent à la MAC de M) et renvoie des paquets forgés. Bonne réponse : **B**. *(Pour simplement capturer le secret sans le modifier, on garde `ip_forward=1`.)*",
+      "solution_penalized": true,
+      "hints": [
+        {
+          "title": "Deux rôles",
+          "content": "Routage activé = M relaie (la connexion vit). Routage coupé = M intercepte et c'est votre programme qui réémet.",
+          "hint_penalty": 7,
+          "order": 0
+        }
+      ],
+      "incorrect_answer_limit": 3,
+      "attachments": [],
+      "max_score": 20,
+      "variant_answers": false,
+      "reference_solution": [],
+      "mitre_techniques": [],
+      "expected_commands": [],
+      "commands_required": false
+    },
+    {
+      "title": "Tâche 3 : capturer le secret A → B (MITM netcat)",
+      "level_type": "TRAINING_LEVEL",
+      "order": 7,
+      "estimated_duration": 20,
+      "minimal_possible_solve_time": null,
+      "answer": null,
+      "answer_variable_name": "flag_capture",
+      "content": "Un client en arrière-plan sur **A** envoie en continu un secret à **B** sur le port TCP **7070**. Sur un bridge Docker (un commutateur), M ne voit **pas** ce trafic tant que les caches ARP ne sont pas empoisonnés.\n\n**Objectif noté.** Depuis M :\n1. empoisonnez les caches ARP de A et de B (A croit B à la MAC de M, et inversement) — envoyez les paquets en boucle (toutes les ~2 s) pour que les fausses entrées tiennent ;\n2. activez le routage : `sysctl net.ipv4.ip_forward=1` (pour que la connexion A→B s'établisse à travers vous) ;\n3. capturez le trafic et lisez le secret.\n\nLe secret a la forme `arp-mitm-secret:XXXXXXXX`. **Soumettez la partie `XXXXXXXX`.** Chaque étudiant a son propre secret.",
+      "solution": "Depuis un shell sur M (`docker exec -it M-10.9.0.105 bash`) :\n```\nsysctl -w net.ipv4.ip_forward=1\n# empoisonnement en boucle (scapy) : A croit B=MAC(M), B croit A=MAC(M)\npython3 - <<'PY' &\nfrom scapy.all import ARP, send\nimport time\nwhile True:\n    send(ARP(op=2, psrc=\"10.9.0.6\", pdst=\"10.9.0.5\", hwdst=\"ff:ff:ff:ff:ff:ff\"), verbose=0)\n    send(ARP(op=2, psrc=\"10.9.0.5\", pdst=\"10.9.0.6\", hwdst=\"ff:ff:ff:ff:ff:ff\"), verbose=0)\n    time.sleep(2)\nPY\n# capture du canal du secret\ntcpdump -i eth0 -nA 'tcp port 7070 and src host 10.9.0.5'\n```\nVous verrez `arp-mitm-secret:XXXXXXXX` passer : soumettez `XXXXXXXX`.",
+      "solution_penalized": true,
+      "hints": [
+        {
+          "title": "Empoisonner A et B",
+          "content": "Avec Scapy, envoyez une réponse ARP (op=2) à A disant que 10.9.0.6 est à votre MAC, et une à B disant que 10.9.0.5 est à votre MAC. Répétez en boucle.",
+          "hint_penalty": 15,
+          "order": 0
+        },
+        {
+          "title": "Laisser passer la connexion",
+          "content": "La connexion A→B (TCP) doit s'établir à travers M pour que les données circulent : activez `sysctl net.ipv4.ip_forward=1` sur M.",
+          "hint_penalty": 20,
+          "order": 1
+        },
+        {
+          "title": "Capturer",
+          "content": "Sur M : `tcpdump -i eth0 -nA 'tcp port 7070 and src host 10.9.0.5'` (ou un sniff scapy). Le secret apparaît en clair.",
+          "hint_penalty": 20,
+          "order": 2
+        }
+      ],
+      "incorrect_answer_limit": 20,
+      "attachments": [],
+      "max_score": 80,
+      "variant_answers": true,
+      "reference_solution": [],
+      "mitre_techniques": [],
+      "expected_commands": [],
+      "commands_required": false
+    },
+    {
+      "title": "Programme sniff-and-spoof : affiner le filtre (QCM)",
+      "level_type": "TRAINING_LEVEL",
+      "order": 8,
+      "estimated_duration": 8,
+      "minimal_possible_solve_time": null,
+      "answer": "C",
+      "answer_variable_name": null,
+      "content": "Le programme *sniff-and-spoof* fourni capture **tous** les paquets TCP sur `eth0` — y compris ceux qu'il **émet lui-même**. Quel est le problème et comment l'éviter ?\n\nSoumettez la **lettre** :\n- **A.** Aucun problème : Scapy ignore automatiquement ses propres paquets.\n- **B.** Il faut désactiver l'interface `eth0`.\n- **C.** Il re-capture et re-traite ses propres paquets forgés (boucle inutile, charge, voire tempête de paquets) ; il faut **affiner le filtre BPF** pour exclure ses propres paquets (par exemple en filtrant sur l'adresse source/destination utile).\n- **D.** Il faut passer de TCP à UDP.",
+      "solution": "Sans filtre précis, le sniffer capture les paquets qu'il vient d'envoyer et les re-traite, ce qui gaspille des ressources et peut créer une boucle. On restreint le filtre (p. ex. sur l'hôte source A → B uniquement) pour ne pas traiter ses propres émissions. Bonne réponse : **C**.",
+      "solution_penalized": true,
+      "hints": [
+        {
+          "title": "Indice",
+          "content": "Pensez à ce qui se passe quand `send()` réémet un paquet que `sniff()` sur la même interface capture aussitôt.",
+          "hint_penalty": 7,
+          "order": 0
+        }
+      ],
+      "incorrect_answer_limit": 3,
+      "attachments": [],
+      "max_score": 20,
+      "variant_answers": false,
+      "reference_solution": [],
+      "mitre_techniques": [],
+      "expected_commands": [],
+      "commands_required": false
+    },
+    {
+      "title": "Fin",
+      "level_type": "INFO_LEVEL",
+      "order": 9,
+      "estimated_duration": 3,
+      "minimal_possible_solve_time": null,
+      "content": "Bravo. Vous avez empoisonné des caches ARP par trois méthodes (requête, réponse, ARP gratuit), monté un MITM entre A et B (telnet puis netcat), et **capturé un secret** qui ne circulait qu'entre deux autres machines.\n\n**À retenir.** ARP n'authentifie rien : toute trame ARP reçue met mécaniquement à jour un cache. L'attaque est limitée au **LAN**. Une réponse / un ARP gratuit non sollicités ne mettent à jour qu'une entrée **existante** ; une requête, elle, crée aussi l'entrée. **Défenses :** entrées ARP statiques pour les hôtes critiques, détection (arpwatch), commutateurs avec *Dynamic ARP Inspection*, ou chiffrement de bout en bout qui rend le MITM inoffensif.\n\nScore total : 200 points = 20/20 (note = points ÷ 10)."
+    }
+  ]
+}

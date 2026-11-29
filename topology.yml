@@ -1,0 +1,41 @@
+# SEED Lab "ARP Cache Poisoning Attack" pour CyberRangeCZ.
+#
+# Toute la pile Docker tourne sur la VM seed. Les trois machines du TP (A, B et
+# l'attaquant M) sont des conteneurs sur le bridge Docker 10.9.0.0/24, jamais
+# exposes sur le reseau de la sandbox. L'eleve agit depuis la VM (role de M).
+
+name: library-arp-cache-poisoning
+
+hosts:
+  - name: seed
+    base_box:
+      image: seed
+      mgmt_user: ubuntu
+    flavor: m1.medium
+
+routers:
+  - name: router
+    base_box:
+      image: debian-12-x86_64
+      mgmt_user: debian
+    flavor: m1.medium
+
+wan:
+  name: internet-connection
+  cidr: 100.100.100.0/24
+
+networks:
+  - name: lab-switch
+    cidr: 10.1.31.0/24
+
+net_mappings:
+  - host: seed
+    network: lab-switch
+    ip: 10.1.31.10
+
+router_mappings:
+  - router: router
+    network: lab-switch
+    ip: 10.1.31.1
+
+groups: []

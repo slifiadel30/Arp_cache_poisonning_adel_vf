@@ -1,0 +1,7 @@
+---
+- name: Restart ARP lab
+  ansible.builtin.systemd:
+    name: seed-arp.service
+    state: restarted
+    enabled: true
+    daemon_reload: true

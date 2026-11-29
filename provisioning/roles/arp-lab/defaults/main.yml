@@ -1,0 +1,20 @@
+---
+arp_lab_user: seed
+arp_lab_home: "/home/{{ arp_lab_user }}/lab"
+arp_install_root: /opt/seed-arp
+arp_compose_dir: "{{ arp_install_root }}/Labsetup"
+arp_compose_project: seed-arp
+
+arp_host_a: 10.9.0.5
+arp_host_b: 10.9.0.6
+arp_host_m: 10.9.0.105
+arp_flag_channel_port: 7070
+
+# Flag propre a la sandbox, injecte en memoire du bot de A (jamais sur disque ni
+# dans l'environnement du conteneur). Capturable uniquement via l'attaque MITM.
+arp_flag_capture: LocalArpCaptureFlag
+
+# L'eleve a besoin de Docker pour jouer le role de M et observer A et B : on lui
+# donne donc l'acces Docker (contrairement aux labs applicatifs). On lui retire
+# seulement les droits d'administration generaux (sudo complet).
+arp_grant_docker: true

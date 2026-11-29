@@ -1,0 +1,10 @@
+# Variable APG : la plateforme genere une valeur DIFFERENTE par sandbox (par
+# eleve) et la stocke comme reponse attendue du niveau « variant_answers ».
+#
+# Ce secret est injecte en memoire du bot de A et envoye en continu a B. On ne
+# peut le lire qu'en interceptant le trafic A->B, c'est-a-dire en reussissant
+# l'empoisonnement de cache ARP et le MITM.
+
+flag_capture:
+  type: password
+  length: 16

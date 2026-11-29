@@ -1,0 +1,43 @@
+SEED Labs educational content
+==============================
+
+This training is an adaptation of:
+
+  "SEED Labs - ARP Cache Poisoning Attack Lab"
+  Copyright (c) 2019 by Wenliang Du.
+  https://seedsecuritylabs.org/Labs_20.04/Networking/ARP_Attack/
+
+The original notice states: "This work is licensed under a Creative Commons
+Attribution-NonCommercial-ShareAlike 4.0 International License. If you remix,
+transform, or build upon the material, this copyright notice must be left
+intact, or reproduced in a way that is reasonable to the medium in which the
+work is being re-published."
+
+The original educational material and this adapted pedagogical content are
+therefore licensed under CC BY-NC-SA 4.0:
+
+  https://creativecommons.org/licenses/by-nc-sa/4.0/
+
+
+Lab container sources
+=====================
+The files under provisioning/roles/arp-lab/files/Labsetup/ are based on the
+original SEED lab container sources (docker-compose.yml with hosts A, B and the
+attacker M on one LAN). Changes made for the auto-gradeable CyberRangeCZ version:
+  - host A runs a small client bot (scripts/client.py) that continuously sends a
+    per-sandbox secret to host B on TCP 7070;
+  - host B runs a TCP sink (scripts/sink.py) that discards what it receives;
+  - the secret is injected into A in memory at provisioning time and is only
+    recoverable by intercepting the A->B traffic (the ARP MITM attack).
+
+The base image handsonsecurity/seed-ubuntu:large is published by the SEED project
+on Docker Hub and already contains Scapy, tcpdump, telnet and netcat.
+
+
+Technical structure
+===================
+The repository layout, Ansible role usage and CyberRangeCZ provisioning
+conventions follow:
+  library-junior-hacker (https://github.com/cyberrangecz/library-junior-hacker)
+  Cybersecurity Laboratory, Faculty of Informatics, Masaryk University
+  Code: MIT License. Game design: CC BY 4.0.
